@@ -1,0 +1,2 @@
+# Vendor the current AWS SDK so Bedrock Runtime Converse and tool-use types are available.
+boto3>=1.42,<2

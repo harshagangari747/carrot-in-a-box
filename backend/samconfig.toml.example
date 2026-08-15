@@ -1,0 +1,10 @@
+version = 0.1
+
+[dev.deploy.parameters]
+stack_name = "carrot-in-a-box"
+resolve_s3 = true
+s3_prefix = "carrot-in-a-box"
+region = "us-west-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = "StageName=dev HostModelId=us.amazon.nova-pro-v1:0 Player2ModelId=us.amazon.nova-pro-v1:0"

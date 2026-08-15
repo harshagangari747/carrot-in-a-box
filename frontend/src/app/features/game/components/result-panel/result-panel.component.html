@@ -1,0 +1,21 @@
+<section class="result" aria-labelledby="result-title" aria-live="assertive">
+  <div class="result__burst" aria-hidden="true"></div>
+  <div class="result__icon" [class.result__icon--win]="result().winner === 'PLAYER1'">
+    @if (result().winner === 'PLAYER1') { 🥕 } @else { ◇ }
+  </div>
+  <span class="eyebrow">Final reveal</span>
+  <h2 id="result-title">
+    @if (result().winner === 'PLAYER1') {
+      The carrot is yours.
+    } @else {
+      Player 2 takes the carrot.
+    }
+  </h2>
+  <p>
+    Player 2 chose <strong>{{ result().decision }}</strong>. The final carrot owner is
+    <strong>{{ result().carrotOwner === 'PLAYER1' ? 'you' : 'Player 2' }}</strong>.
+  </p>
+  <button class="button button--primary" type="button" (click)="playAgain.emit()">
+    Play another round
+  </button>
+</section>

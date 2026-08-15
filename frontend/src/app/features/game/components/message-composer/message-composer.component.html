@@ -1,0 +1,49 @@
+<section class="composer" aria-labelledby="composer-title">
+  <div class="composer__heading">
+    <div>
+      <span class="eyebrow">Your move</span>
+      <h2 id="composer-title">
+        @if (store.status() === 'AWAITING_PLAYER1_ANSWER') {
+          Answer Player 2
+        } @else {
+          Make your bluff
+        }
+      </h2>
+    </div>
+    <span
+      class="word-count"
+      [class.word-count--valid]="isValid()"
+      [class.word-count--invalid]="wordCount() > store.constraints().maximumWords"
+    >
+      {{ wordCount() }} / {{ store.constraints().maximumWords }} words
+    </span>
+  </div>
+
+  <form (submit)="submit(); $event.preventDefault()">
+    <label class="sr-only" for="player-message">Your message to Player 2</label>
+    <textarea
+      id="player-message"
+      rows="3"
+      placeholder="Choose every word carefully…"
+      [formControl]="messageControl"
+      [attr.maxlength]="store.constraints().maximumCharacters"
+      [disabled]="!store.canSendMessage()"
+      (keydown.control.enter)="submit()"
+    ></textarea>
+
+    <div class="composer__footer">
+      <p>
+        Use {{ store.constraints().minimumWords }}–{{ store.constraints().maximumWords }} words.
+        <span class="desktop-hint">Ctrl + Enter to send.</span>
+      </p>
+      <button
+        class="button button--primary"
+        type="submit"
+        [disabled]="!store.canSendMessage() || !isValid()"
+      >
+        Send to Player 2
+        <span aria-hidden="true">↗</span>
+      </button>
+    </div>
+  </form>
+</section>

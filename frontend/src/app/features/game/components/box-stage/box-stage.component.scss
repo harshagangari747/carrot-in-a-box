@@ -1,0 +1,220 @@
+.stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.2rem, 3vw, 2rem);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 45%),
+    var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.stage__heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.6rem;
+
+  h2 {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(1.6rem, 4vw, 2.25rem);
+    font-weight: 500;
+  }
+}
+
+.stage__rule {
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+}
+
+.boxes {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 0.9rem;
+  align-items: center;
+}
+
+.box-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  background: rgba(8, 11, 8, 0.3);
+  transition: border-color 200ms ease, transform 200ms ease;
+
+  header {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+
+    strong,
+    small {
+      display: block;
+    }
+
+    small {
+      margin-top: 0.12rem;
+      color: var(--ink-muted);
+      font-size: 0.68rem;
+    }
+  }
+}
+
+.box-card--open {
+  border-color: rgba(244, 119, 33, 0.48);
+}
+
+.player-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.player-dot--human {
+  background: var(--carrot);
+  box-shadow: 0 0 0 5px rgba(244, 119, 33, 0.12);
+}
+
+.player-dot--ai {
+  background: var(--leaf);
+  box-shadow: 0 0 0 5px rgba(143, 186, 74, 0.12);
+}
+
+.box-visual {
+  position: relative;
+  width: min(150px, 75%);
+  height: 138px;
+  margin: 1.3rem auto 1rem;
+}
+
+.box-body {
+  position: absolute;
+  inset: 34px 8px 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 2px solid #9d714c;
+  border-radius: 4px 4px 13px 13px;
+  background:
+    linear-gradient(90deg, transparent 48%, rgba(67, 38, 20, 0.18) 49% 51%, transparent 52%),
+    linear-gradient(#bf8d60, #9a6842);
+  box-shadow: inset 0 8px 20px rgba(48, 26, 13, 0.3), 0 12px 20px rgba(0, 0, 0, 0.2);
+}
+
+.box-lid {
+  position: absolute;
+  z-index: 2;
+  top: 23px;
+  left: 0;
+  width: 100%;
+  height: 24px;
+  border: 2px solid #b17e51;
+  border-radius: 5px;
+  background: linear-gradient(#cb9868, #a96f43);
+  box-shadow: 0 8px 12px rgba(0, 0, 0, 0.25);
+  transform-origin: left center;
+  transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.box-card--open .box-lid {
+  transform: translateY(-20px) rotate(-12deg);
+}
+
+.carrot {
+  width: 58px;
+  height: 88px;
+  transform: translateY(6px) rotate(7deg);
+  animation: arrive 500ms ease both;
+}
+
+.carrot__leaf {
+  fill: var(--leaf);
+}
+
+.carrot__body {
+  fill: var(--carrot);
+}
+
+.carrot__line {
+  fill: none;
+  stroke: #d95711;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.mystery {
+  color: rgba(255, 255, 255, 0.52);
+  font-family: Georgia, serif;
+  font-size: 2.3rem;
+}
+
+.empty-box {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.button--reveal {
+  width: 100%;
+  border: 1px solid rgba(244, 119, 33, 0.32);
+  color: var(--carrot-bright);
+  background: rgba(244, 119, 33, 0.08);
+}
+
+.private-note,
+.ai-note {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+}
+
+.private-note span {
+  color: var(--carrot);
+}
+
+.versus {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--ink-muted);
+  background: var(--night-soft);
+  font-size: 0.65rem;
+  font-weight: 900;
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(40px) rotate(15deg); }
+}
+
+@media (max-width: 620px) {
+  .stage__rule {
+    display: none;
+  }
+
+  .boxes {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .versus {
+    display: none;
+  }
+
+  .box-card {
+    padding-inline: 0.65rem;
+  }
+
+  .box-visual {
+    width: 120px;
+  }
+}

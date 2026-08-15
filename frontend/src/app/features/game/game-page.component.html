@@ -1,0 +1,98 @@
+<div class="page-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Carrot in a Box home">
+      <span class="brand__mark" aria-hidden="true">🥕</span>
+      <span>
+        <strong>Carrot</strong>
+        <small>in a box</small>
+      </span>
+    </a>
+
+    <div class="topbar__actions">
+      <button
+        class="sound-toggle"
+        type="button"
+        [attr.aria-label]="store.soundEnabled() ? 'Mute chat sounds' : 'Enable chat sounds'"
+        [attr.aria-pressed]="store.soundEnabled()"
+        (click)="store.toggleSound()"
+      >
+        <span aria-hidden="true">{{ store.soundEnabled() ? '♪' : '×' }}</span>
+      </button>
+      <span class="connection-state" [class.connection-state--online]="store.isConnected()">
+        <i></i>
+        {{ store.connectionState() }}
+      </span>
+      @if (store.isConnected()) {
+        <button class="button button--ghost" type="button" (click)="store.newGame()">
+          New game
+        </button>
+      }
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="page-title">
+      <div>
+        <span class="eyebrow">A game of truth, bluff & root vegetables</span>
+        <h1 id="page-title">Can an AI read your bluff?</h1>
+        <p>Look inside your box. Choose your words. Convince Player 2 to make the wrong move.</p>
+      </div>
+      <div class="turn-card">
+        <span>Current moment</span>
+        <strong>{{ statusLabel() }}</strong>
+        @if (store.sessionId()) {
+          <small>Session {{ store.sessionId().slice(0, 8) }}</small>
+        }
+      </div>
+    </section>
+
+    @if (!store.isConnected()) {
+      <app-connection-panel />
+    } @else if (store.status() === 'IDLE') {
+      <section class="start-card">
+        <div class="start-card__art" aria-hidden="true">
+          <span>?</span>
+        </div>
+        <div>
+          <span class="eyebrow">The table is ready</span>
+          <h2>One carrot. Two boxes. No second guesses.</h2>
+          <p>The Host will assign the carrot, welcome both players, and give you permission to look.</p>
+          <button class="button button--primary button--large" type="button" (click)="store.createGame()">
+            Start a new game
+          </button>
+        </div>
+      </section>
+    } @else {
+      <div class="game-layout">
+        <div class="game-layout__main">
+          <app-box-stage
+            [status]="store.status()"
+            [hasCarrot]="store.hasCarrot()"
+            [canLookInside]="store.canLookInside()"
+            (lookInside)="store.lookInside()"
+          />
+
+          @if (store.result(); as result) {
+            <app-result-panel [result]="result" (playAgain)="store.newGame()" />
+          } @else {
+            <app-message-composer />
+          }
+        </div>
+
+        <app-conversation [messages]="store.messages()" />
+      </div>
+    }
+  </main>
+
+  @if (store.error()) {
+    <aside class="toast" role="alert">
+      <span>{{ store.error() }}</span>
+      <button type="button" aria-label="Dismiss error" (click)="store.clearError()">×</button>
+    </aside>
+  }
+
+  <footer>
+    <span>Carrot in a Box</span>
+    <span>Player 2 never sees the private box state.</span>
+  </footer>
+</div>

@@ -1,0 +1,8 @@
+{
+  "requestContext": {
+    "routeKey": "createGame",
+    "connectionId": "local-connection",
+    "requestId": "local-request"
+  },
+  "body": "{\"action\":\"createGame\",\"requestId\":\"req-1\"}"
+}

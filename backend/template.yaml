@@ -1,0 +1,512 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Backend-only Carrot in a Box prototype: API Gateway WebSockets, DynamoDB,
+  SQS-delayed Host nudges, Lambda orchestration, and isolated Bedrock Converse roles.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: dev
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+  HostModelId:
+    Type: String
+    Default: us.amazon.nova-pro-v1:0
+    Description: Bedrock Converse model ID or active inference profile ID/ARN for the Host.
+  Player2ModelId:
+    Type: String
+    Default: us.amazon.nova-pro-v1:0
+    Description: Bedrock Converse model ID or active inference profile ID/ARN for Player 2.
+  SessionTtlHours:
+    Type: Number
+    Default: 24
+    MinValue: 1
+    MaxValue: 168
+  MinimumHumanWords:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    MaxValue: 30
+  MaximumHumanWords:
+    Type: Number
+    Default: 30
+    MinValue: 4
+    MaxValue: 100
+  MaximumHumanCharacters:
+    Type: Number
+    Default: 500
+    MinValue: 100
+    MaxValue: 2000
+  MaximumPlayer2Questions:
+    Type: Number
+    Default: 2
+    MinValue: 0
+    MaxValue: 5
+  FirstNudgeDelaySeconds:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 900
+  SecondNudgeDelaySeconds:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 900
+  MaximumNudgesPerStage:
+    Type: Number
+    Default: 2
+    AllowedValues: [1, 2]
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    AllowedValues: [1, 3, 5, 7, 14, 30]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [x86_64]
+    MemorySize: 256
+    Timeout: 20
+    Tracing: Active
+    CodeUri: src/
+    Environment:
+      Variables:
+        GAME_TABLE_NAME: !Ref GameTable
+        SESSION_TTL_HOURS: !Ref SessionTtlHours
+        MIN_WORDS: !Ref MinimumHumanWords
+        MAX_WORDS: !Ref MaximumHumanWords
+        MAX_CHARACTERS: !Ref MaximumHumanCharacters
+        MAX_PLAYER2_QUESTIONS: !Ref MaximumPlayer2Questions
+
+Resources:
+  GameTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      Tags:
+        - Key: Application
+          Value: carrot-in-a-box
+
+  BoxAssignmentTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: sessionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: sessionId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      Tags:
+        - Key: Application
+          Value: carrot-in-a-box
+        - Key: DataClassification
+          Value: secret-game-state
+
+  NudgeDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  NudgeQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 86400
+      VisibilityTimeout: 360
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt NudgeDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  HostActionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.host_action.lambda_handler
+      Timeout: 30
+      Environment:
+        Variables:
+          BOX_TABLE_NAME: !Ref BoxAssignmentTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt BoxAssignmentTable.Arn
+
+  WebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-websocket
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
+
+  WebSocketStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref WebSocketApi
+      StageName: !Ref StageName
+      AutoDeploy: true
+      DefaultRouteSettings:
+        DataTraceEnabled: false
+        DetailedMetricsEnabled: true
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+
+  ConnectionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.connection.lambda_handler
+      Timeout: 10
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt GameTable.Arn
+
+  RouterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.router.lambda_handler
+      Environment:
+        Variables:
+          BOX_TABLE_NAME: !Ref BoxAssignmentTable
+          WEBSOCKET_ENDPOINT: !Sub https://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}
+          ORCHESTRATOR_FUNCTION_NAME: !Ref OrchestratorFunction
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action: dynamodb:DeleteItem
+              Resource: !GetAtt BoxAssignmentTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt OrchestratorFunction.Arn
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/${StageName}/POST/@connections/*
+
+  RevealFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.reveal.lambda_handler
+      Environment:
+        Variables:
+          BOX_TABLE_NAME: !Ref BoxAssignmentTable
+          WEBSOCKET_ENDPOINT: !Sub https://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}
+          ORCHESTRATOR_FUNCTION_NAME: !Ref OrchestratorFunction
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt BoxAssignmentTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt OrchestratorFunction.Arn
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/${StageName}/POST/@connections/*
+
+  OrchestratorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.orchestrator.lambda_handler
+      MemorySize: 512
+      Timeout: 120
+      Environment:
+        Variables:
+          WEBSOCKET_ENDPOINT: !Sub https://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}
+          HOST_ACTION_FUNCTION_NAME: !Ref HostActionFunction
+          NUDGE_QUEUE_URL: !Ref NudgeQueue
+          HOST_MODEL_ID: !Ref HostModelId
+          PLAYER2_MODEL_ID: !Ref Player2ModelId
+          FIRST_NUDGE_DELAY_SECONDS: !Ref FirstNudgeDelaySeconds
+          SECOND_NUDGE_DELAY_SECONDS: !Ref SecondNudgeDelaySeconds
+          MAX_NUDGES: !Ref MaximumNudgesPerStage
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:*:inference-profile/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:*:application-inference-profile/*
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt HostActionFunction.Arn
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt NudgeQueue.Arn
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/${StageName}/POST/@connections/*
+
+  NudgeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.nudge.lambda_handler
+      MemorySize: 512
+      Timeout: 60
+      Environment:
+        Variables:
+          WEBSOCKET_ENDPOINT: !Sub https://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}
+          NUDGE_QUEUE_URL: !Ref NudgeQueue
+          HOST_MODEL_ID: !Ref HostModelId
+          FIRST_NUDGE_DELAY_SECONDS: !Ref FirstNudgeDelaySeconds
+          SECOND_NUDGE_DELAY_SECONDS: !Ref SecondNudgeDelaySeconds
+          MAX_NUDGES: !Ref MaximumNudgesPerStage
+      Events:
+        NudgeMessages:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt NudgeQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt GameTable.Arn
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:*:inference-profile/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:*:application-inference-profile/*
+            - Effect: Allow
+              Action:
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:GetQueueAttributes
+                - sqs:ChangeMessageVisibility
+                - sqs:SendMessage
+              Resource: !GetAtt NudgeQueue.Arn
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/${StageName}/POST/@connections/*
+
+  ConnectionIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref WebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ConnectionFunction.Arn}/invocations
+
+  RouterIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref WebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${RouterFunction.Arn}/invocations
+
+  RevealIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref WebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${RevealFunction.Arn}/invocations
+
+  ConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: $connect
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref ConnectionIntegration]]
+
+  DisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: $disconnect
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref ConnectionIntegration]]
+
+  DefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: $default
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RouterIntegration]]
+
+  CreateGameRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: createGame
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RouterIntegration]]
+
+  NewGameRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: newGame
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RouterIntegration]]
+
+  SendMessageRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: sendMessage
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RouterIntegration]]
+
+  SeeInsideRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: seeInside
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RevealIntegration]]
+
+  SyncSessionRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: syncSession
+      AuthorizationType: NONE
+      Target: !Join ['/', [integrations, !Ref RevealIntegration]]
+
+  ConnectionApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ConnectionFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/*
+
+  RouterApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref RouterFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/*
+
+  RevealApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref RevealFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/*
+
+  ConnectionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ConnectionFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+  RouterLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RouterFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+  RevealLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RevealFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+  OrchestratorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${OrchestratorFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+  HostActionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${HostActionFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+  NudgeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${NudgeFunction}
+      RetentionInDays: !Ref LogRetentionDays
+
+Outputs:
+  BackendMode:
+    Description: Confirms this stack uses Bedrock Runtime Converse, not Agents Classic.
+    Value: BEDROCK_CONVERSE
+  TemplateRevision:
+    Value: converse-v3
+  WebSocketUrl:
+    Description: Connect here without a token for a new player.
+    Value: !Sub wss://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}
+  WebSocketResumeUrlPattern:
+    Description: Append the private resume token returned by GAME_ACCEPTED.
+    Value: !Sub wss://${WebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}?resumeToken=TOKEN
+  GameTableName:
+    Value: !Ref GameTable
+  BoxAssignmentTableName:
+    Value: !Ref BoxAssignmentTable

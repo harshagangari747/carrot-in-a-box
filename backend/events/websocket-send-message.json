@@ -1,0 +1,8 @@
+{
+  "requestContext": {
+    "routeKey": "sendMessage",
+    "connectionId": "local-connection",
+    "requestId": "local-request"
+  },
+  "body": "{\"action\":\"sendMessage\",\"requestId\":\"req-2\",\"text\":\"You should definitely keep your current box.\"}"
+}

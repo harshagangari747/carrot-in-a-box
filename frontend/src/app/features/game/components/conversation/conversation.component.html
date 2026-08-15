@@ -1,0 +1,31 @@
+<section class="conversation" aria-labelledby="conversation-title">
+  <header class="conversation__header">
+    <div>
+      <span class="eyebrow">Live table talk</span>
+      <h2 id="conversation-title">The conversation</h2>
+    </div>
+    <span class="live"><i></i> Live</span>
+  </header>
+
+  <div #log class="conversation__log" role="log" aria-live="polite" aria-relevant="additions">
+    @if (messages().length === 0) {
+      <div class="empty-state">
+        <span class="empty-state__mark">“</span>
+        <p>The Host will set the scene when you start a game.</p>
+      </div>
+    }
+
+    @for (message of messages(); track message.id) {
+      <article class="message" [class]="'message message--' + message.speaker">
+        <div class="message__meta">
+          <strong>{{ label(message) }}</strong>
+          <time>{{ message.createdAt | date: 'shortTime' }}</time>
+        </div>
+        <p>{{ message.text }}</p>
+        @if (message.decision) {
+          <span class="decision">{{ message.decision }}</span>
+        }
+      </article>
+    }
+  </div>
+</section>

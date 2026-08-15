@@ -1,0 +1,32 @@
+<section class="connection" aria-labelledby="connection-title">
+  <div class="connection__copy">
+    <span class="eyebrow">Game server</span>
+    <h2 id="connection-title">Connect your WebSocket</h2>
+    <p>The address is stored only in this browser.</p>
+  </div>
+
+  <form class="connection__form" (submit)="connect(); $event.preventDefault()">
+    <label for="websocket-url">WebSocket URL</label>
+    <div class="connection__controls">
+      <input
+        id="websocket-url"
+        type="url"
+        inputmode="url"
+        autocomplete="url"
+        spellcheck="false"
+        placeholder="wss://…execute-api.us-west-2.amazonaws.com/dev"
+        [formControl]="endpointControl"
+      />
+      <button class="button button--primary" type="submit" [disabled]="store.connectionState() === 'connecting'">
+        @if (store.connectionState() === 'connecting') {
+          Connecting…
+        } @else {
+          Connect
+        }
+      </button>
+    </div>
+    @if (endpointControl.touched && endpointControl.invalid) {
+      <p class="field-error">Enter a valid <strong>wss://</strong> address.</p>
+    }
+  </form>
+</section>
